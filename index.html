@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stateful Motion Buttons — Khalid Hameed</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+
+      /* Button Color Tokens */
+      --primary: #0f172a;
+      --primary-hover: #1e293b;
+      --secondary-bg: #f1f5f9;
+      --secondary-hover: #e2e8f0;
+      --success: #15803d;
+      --error: #b91c1c;
+      --focus-ring: #2563eb;
+
+      /* Intentional Motion Tokens */
+      --dur-fast: 150ms;
+      --dur-state: 260ms;
+      --dur-shake: 360ms;
+      --ease-out-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+      --ease-press: cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 40px 20px;
+      min-height: 100vh;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      display: grid;
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    h1 { font-size: 1.65rem; letter-spacing: -0.02em; margin-bottom: 6px; }
+    h2 { font-size: 1.1rem; margin-bottom: 10px; }
+    p { color: var(--muted); font-size: 0.95rem; }
+
+    /* Controls Bar */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+
+    select, .toggle-btn {
+      font: inherit;
+      font-size: 0.875rem;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .toggle-btn[aria-pressed="true"] {
+      background: #dbeafe;
+      border-color: #93c5fd;
+      color: #1e40af;
+      font-weight: 500;
+    }
+
+    /* Button Showcase Row */
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      margin-top: 20px;
+    }
+
+    /* =========================================
+       STATEFUL BUTTON SYSTEM (Compositor-Only)
+       Animates ONLY transform, opacity, stroke-dashoffset
+       ========================================= */
+    .state-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 190px;
+      height: 46px;
+      padding: 0 22px;
+      border: 1.5px solid transparent;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      user-select: none;
+      overflow: hidden;
+      background-color: var(--primary);
+      color: #ffffff;
+
+      /* Smooth compositor-friendly transitions */
+      transition:
+        transform var(--dur-fast) var(--ease-press),
+        opacity var(--dur-fast) var(--ease-press),
+        background-color var(--dur-state) var(--ease-out-smooth),
+        border-color var(--dur-state) var(--ease-out-smooth),
+        color var(--dur-state) var(--ease-out-smooth);
+    }
+
+    .state-btn--secondary {
+      background-color: var(--secondary-bg);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    /* Hover & Active (Idle only) */
+    .state-btn[data-state="idle"]:hover:not(:disabled) {
+      transform: translateY(-1px);
+      background-color: var(--primary-hover);
+    }
+
+    .state-btn--secondary[data-state="idle"]:hover:not(:disabled) {
+      background-color: var(--secondary-hover);
+    }
+
+    .state-btn[data-state="idle"]:active:not(:disabled) {
+      transform: translateY(0) scale(0.97);
+    }
+
+    /* Visible Keyboard Focus State */
+    .state-btn:focus-visible {
+      outline: 3px solid var(--focus-ring);
+      outline-offset: 3px;
+    }
+
+    /* Loading State */
+    .state-btn[data-state="loading"] {
+      cursor: wait;
+    }
+
+    /* Success State */
+    .state-btn[data-state="success"] {
+      background-color: var(--success);
+      border-color: var(--success);
+      color: #ffffff;
+    }
+
+    /* Error State */
+    .state-btn[data-state="error"] {
+      background-color: var(--error);
+      border-color: var(--error);
+      color: #ffffff;
+      animation: btn-shake var(--dur-shake) var(--ease-out-smooth) 1;
+    }
+
+    /* Disabled Bonus State */
+    .state-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Layered State Content (Cross-fade + Vertical Slide) */
+    .btn-layer {
+      position: absolute;
+      inset: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(10px);
+      transition:
+        opacity var(--dur-state) var(--ease-out-smooth),
+        transform var(--dur-state) var(--ease-out-smooth);
+    }
+
+    .state-btn[data-state="idle"] .layer-idle,
+    .state-btn[data-state="loading"] .layer-loading,
+    .state-btn[data-state="success"] .layer-success,
+    .state-btn[data-state="error"] .layer-error {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Outgoing layer exits slightly upward */
+    .state-btn:not([data-state="idle"]) .layer-idle {
+      transform: translateY(-10px);
+    }
+
+    /* Spinner Icon */
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2.2px solid rgba(255, 255, 255, 0.35);
+      border-top-color: currentColor;
+      border-radius: 50%;
+      animation: spin 700ms linear infinite;
+    }
+
+    .state-btn--secondary .spinner {
+      border-color: rgba(15, 23, 42, 0.2);
+      border-top-color: var(--text);
+    }
+
+    /* Checkmark Stroke Morph */
+    .check-path {
+      stroke-dasharray: 24;
+      stroke-dashoffset: 24;
+      transition: stroke-dashoffset 280ms var(--ease-out-smooth) 60ms;
+    }
+
+    .state-btn[data-state="success"] .check-path {
+      stroke-dashoffset: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    @keyframes btn-shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      45% { transform: translateX(6px); }
+      70% { transform: translateX(-3px); }
+      88% { transform: translateX(3px); }
+    }
+
+    /* =========================================
+       REDUCED MOTION SUPPORT
+       Removes movement/shaking, keeps color & text feedback!
+       ========================================= */
+    @media (prefers-reduced-motion: reduce) {
+      .state-btn,
+      .btn-layer,
+      .check-path {
+        transition-duration: 0.01ms !important;
+        transform: none !important;
+      }
+      .state-btn[data-state="error"] {
+        animation: none !important;
+      }
+      .spinner {
+        animation: none !important;
+        border-style: dotted;
+      }
+      .state-btn[data-state="success"] .check-path {
+        stroke-dashoffset: 0;
+      }
+    }
+
+    body.simulate-reduced-motion .state-btn,
+    body.simulate-reduced-motion .btn-layer,
+    body.simulate-reduced-motion .check-path {
+      transition-duration: 0.01ms !important;
+      transform: none !important;
+    }
+    body.simulate-reduced-motion .state-btn[data-state="error"] {
+      animation: none !important;
+    }
+    body.simulate-reduced-motion .spinner {
+      animation: none !important;
+      border-style: dotted;
+    }
+    body.simulate-reduced-motion .state-btn[data-state="success"] .check-path {
+      stroke-dashoffset: 0;
+    }
+
+    /* Status Log & Notes */
+    .log-box {
+      margin-top: 16px;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      padding: 12px 14px;
+      border-radius: 8px;
+      max-height: 110px;
+      overflow-y: auto;
+    }
+
+    .notes-grid {
+      display: grid;
+      gap: 10px;
+      margin-top: 10px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    code {
+      background: #f1f5f9;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.85em;
+      color: #0f172a;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <!-- Interactive Demo Card -->
+    <section class="card">
+      <h1>Stateful Motion Buttons</h1>
+      <p>
+        Two reusable action buttons built for the <strong>Portfolio &amp; Web SEO/Meta Scout</strong> capstone.
+        Try rapid clicking, keyboard navigation (<code>Tab</code> + <code>Enter</code>), or toggling outcomes below.
+      </p>
+
+      <div class="button-row">
+        <!-- Primary Button -->
+        <button
+          id="btn-primary"
+          class="state-btn"
+          type="button"
+          data-state="idle"
+          aria-live="polite"
+        >
+          <span class="btn-layer layer-idle">Audit My Site</span>
+          <span class="btn-layer layer-loading">
+            <span class="spinner" aria-hidden="true"></span>
+            Auditing…
+          </span>
+          <span class="btn-layer layer-success">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path class="check-path" d="M20 6 9 17l-5-5"></path>
+            </svg>
+            Audit Complete
+          </span>
+          <span class="btn-layer layer-error">Failed &mdash; Retry</span>
+        </button>
+
+        <!-- Secondary Button (Shared Motion System) -->
+        <button
+          id="btn-secondary"
+          class="state-btn state-btn--secondary"
+          type="button"
+          data-state="idle"
+          aria-live="polite"
+        >
+          <span class="btn-layer layer-idle">Compare 2 Sites</span>
+          <span class="btn-layer layer-loading">
+            <span class="spinner" aria-hidden="true"></span>
+            Comparing…
+          </span>
+          <span class="btn-layer layer-success">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path class="check-path" d="M20 6 9 17l-5-5"></path>
+            </svg>
+            Ready
+          </span>
+          <span class="btn-layer layer-error">Failed &mdash; Retry</span>
+        </button>
+      </div>
+
+      <!-- Demo Triggers -->
+      <div class="controls">
+        <label class="control-group" for="outcome-mode">
+          Outcome:
+          <select id="outcome-mode">
+            <option value="random">Random (20% fail rate)</option>
+            <option value="success">Force Success</option>
+            <option value="error">Force Error</option>
+          </select>
+        </label>
+
+        <button id="toggle-disabled" class="toggle-btn" type="button" aria-pressed="false">
+          Disabled: Off
+        </button>
+
+        <button id="toggle-reduced-motion" class="toggle-btn" type="button" aria-pressed="false">
+          Simulate Reduced Motion: Off
+        </button>
+      </div>
+
+      <div id="state-log" class="log-box" aria-label="State transition log">
+        <div>&gt; Ready. Click a button to observe its full state lifecycle.</div>
+      </div>
+    </section>
+
+    <!-- Motion Notes Card -->
+    <section class="card">
+      <h2>Motion Notes (Duration &amp; Easing Choices)</h2>
+      <div class="notes-grid">
+        <p>
+          <strong>150ms (<code>cubic-bezier(0.4, 0, 0.2, 1)</code>):</strong> Used for hover lift and press feedback so the button feels immediately responsive to mouse and touch input.
+        </p>
+        <p>
+          <strong>260ms (<code>cubic-bezier(0.22, 1, 0.36, 1)</code>):</strong> Used for state transitions (idle &rarr; loading &rarr; success/error). This smooth deceleration lets the eye follow the vertical slide and cross-fade without feeling sluggish.
+        </p>
+        <p>
+          <strong>360ms Error Shake:</strong> A single quick horizontal shake draws attention to failure without being annoying. Under <code>prefers-reduced-motion</code>, movement and shaking are turned off while color, icon, and text changes remain clear.
+        </p>
+        <p>
+          <strong>Compositor-Friendly &amp; Interruptible:</strong> Only <code>transform</code>, <code>opacity</code>, and SVG <code>stroke-dashoffset</code> are animated (no layout thrash). Rapid clicks mid-request are safely ignored until the active promise finishes.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const outcomeMode = document.getElementById("outcome-mode");
+    const toggleDisabled = document.getElementById("toggle-disabled");
+    const toggleReducedMotion = document.getElementById("toggle-reduced-motion");
+    const stateLog = document.getElementById("state-log");
+    const buttons = [
+      document.getElementById("btn-primary"),
+      document.getElementById("btn-secondary"),
+    ];
+
+    function logEvent(message) {
+      const line = document.createElement("div");
+      const time = new Date().toLocaleTimeString([], { hour12: false, minute: "2-digit", second: "2-digit" });
+      line.textContent = `[${time}] ${message}`;
+      stateLog.appendChild(line);
+      stateLog.scrollTop = stateLog.scrollHeight;
+    }
+
+    function fakeAsyncCall() {
+      const delay = 800 + Math.random() * 700; // 0.8s – 1.5s
+      const mode = outcomeMode.value;
+      const shouldFail =
+        mode === "error" ? true :
+        mode === "success" ? false :
+        Math.random() < 0.2; // 20% random failure rate
+
+      return new Promise((resolve, reject) => {
+        setTimeout(() => {
+          if (shouldFail) reject(new Error("Network timeout"));
+          else resolve("ok");
+        }, delay);
+      });
+    }
+
+    buttons.forEach((btn) => {
+      let resetTimer = null;
+      const label = btn.id === "btn-primary" ? "Audit My Site" : "Compare 2 Sites";
+
+      btn.addEventListener("click", async () => {
+        // Guard against spam-clicking while loading or disabled
+        if (btn.disabled || btn.dataset.state === "loading") {
+          logEvent(`${label}: ignored extra click during loading`);
+          return;
+        }
+
+        // Clear any pending reset timer cleanly so states never clash
+        if (resetTimer) {
+          clearTimeout(resetTimer);
+          resetTimer = null;
+        }
+
+        btn.dataset.state = "loading";
+        btn.setAttribute("aria-busy", "true");
+        logEvent(`${label}: idle -> loading`);
+
+        try {
+          await fakeAsyncCall();
+          btn.dataset.state = "success";
+          btn.setAttribute("aria-busy", "false");
+          logEvent(`${label}: loading -> success`);
+
+          resetTimer = setTimeout(() => {
+            btn.dataset.state = "idle";
+            logEvent(`${label}: success -> idle`);
+          }, 1800);
+        } catch {
+          btn.dataset.state = "error";
+          btn.setAttribute("aria-busy", "false");
+          logEvent(`${label}: loading -> error (click to retry)`);
+        }
+      });
+    });
+
+    toggleDisabled.addEventListener("click", () => {
+      const isPressed = toggleDisabled.getAttribute("aria-pressed") === "true";
+      const next = !isPressed;
+      toggleDisabled.setAttribute("aria-pressed", String(next));
+      toggleDisabled.textContent = `Disabled: ${next ? "On" : "Off"}`;
+      buttons.forEach((btn) => (btn.disabled = next));
+      logEvent(`Disabled state turned ${next ? "ON" : "OFF"}`);
+    });
+
+    toggleReducedMotion.addEventListener("click", () => {
+      const isPressed = toggleReducedMotion.getAttribute("aria-pressed") === "true";
+      const next = !isPressed;
+      toggleReducedMotion.setAttribute("aria-pressed", String(next));
+      toggleReducedMotion.textContent = `Simulate Reduced Motion: ${next ? "On" : "Off"}`;
+      document.body.classList.toggle("simulate-reduced-motion", next);
+      logEvent(`Reduced motion simulation ${next ? "ON" : "OFF"}`);
+    });
+  </script>
+</body>
+</html>
